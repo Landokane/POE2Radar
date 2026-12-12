@@ -63,9 +63,6 @@ public sealed class RadarSettings
     public float OffX { get; set; } = 0f;
     public float OffY { get; set; } = 0f;
 
-    // Master local visibility toggle (F11). Ordinary local display control; not a capture-exclusion feature.
-    public bool OverlayVisible { get; set; } = true;
-
     // Draw the overlay even when PoE2 isn't the foreground window (e.g. while tweaking the dashboard).
     // Auto-flask stays foreground-gated regardless (safety). Default off (overlay hides when unfocused).
     public bool AlwaysShowOverlay { get; set; } = false;
@@ -160,9 +157,9 @@ public sealed class RadarSettings
     public bool BuiltInTileRulesSeeded { get; set; }
 
     // ── Auto-flask master enable (the F8 in-game kill-switch persists here so a disabled state survives
-    //    a restart). Defaults ON to preserve the historical "auto-on each launch" behavior. NOTE: this is
+    //    a restart). Defaults off. This is
     //    deliberately NOT writable via the HTTP API — automation is only ever armed from the local F8 key. ──
-    public bool AutoFlaskEnabled { get; set; } = true;
+    public bool AutoFlaskEnabled { get; set; }
 
     // ── Auto-flask thresholds + per-flask cooldowns (milliseconds). ──
     // What the (single) life-flask key triggers on: "Health" watches HP% only (default — unchanged
@@ -214,8 +211,11 @@ public sealed class RadarSettings
     };
 
     /// <summary>Config file path: a "config" directory next to the executable.</summary>
-    public static string FilePath { get; } =
-        Path.Combine(AppContext.BaseDirectory, "config", "radar_settings.json");
+    internal static string ConfigDirectory { get; } =
+        Environment.GetEnvironmentVariable("POE2RADAR_CONFIG_DIR") is { Length: > 0 } path && Path.IsPathFullyQualified(path)
+            ? path
+            : Path.Combine(AppContext.BaseDirectory, "config");
+    public static string FilePath { get; } = Path.Combine(ConfigDirectory, "radar_settings.json");
 
     /// <summary>
     /// Load settings from disk. Returns defaults if the file is missing (and writes a default file),

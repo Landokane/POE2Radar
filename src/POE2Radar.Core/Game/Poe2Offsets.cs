@@ -27,21 +27,21 @@ public static class Poe2
     /// </summary>
     public static class GameState
     {
-        public const int CurrentStatePtr = 0x08;  // (GH2) StdVector — current state
-        public const int States          = 0x48;  // (GH2) inline array of 12 × StdTuple2D<IntPtr> (16 bytes each)
+        public const int CurrentStatePtr = 0x10;  // 1.0 Steam: active-state vector, observed at login
+        public const int States          = 0x50;  // 1.0 Steam: state interface pointers (first qword of each pair)
         public const int StateSlotStride = 0x10;   // each slot is StdTuple2D<IntPtr> (ptr + extra)
-        public const int StateSlotCount  = 12;
+        public const int StateSlotCount  = 13;
     }
 
     /// <summary>
-    /// InGameState. Resolve it from <c>GameState.CurrentStatePtr</c> (StdVector @ +0x08): the
-    /// vector's first element is the active state pointer when in-game. ✓ (matches States[] slot).
+    /// InGameState interface. The active-state vector and the state array both store the
+    /// interface pointer as the first qword of each entry.
     /// </summary>
     public static class InGameState
     {
-        public const int AreaInstanceData = 0x2A0; // ✓ → AreaInstance (validated: target holds the local player). 2026-09-05 league patch shifted +0x10 (was 0x290).
-        public const int UiRoot           = 0x300; // ✓ → root UiElement (self-ref; children are UI elements). 2026-09-05 league patch shifted +0x10 (was 0x2F0).
-        public const int Camera           = 0x378; // ✓ → Camera object (Zoom @ +0x528 == 1.0 confirmed). 2026-09-05 league patch shifted +0x10 (was 0x368).
+        public const int AreaInstanceData = 0x290; // 1.0 Steam: area pointer on the state interface (+0x2A0 on its owner)
+        public const int UiRoot           = 0x308; // 1.0 Steam candidate: in-game UI getter; validate map subtree
+        public const int Camera           = 0x328; // 1.0 Steam candidate: camera controller; validate projection separately
         public const int WorldData        = 0x310; // (GH2-drift) → WorldData (area name + camera) — TBD
         public const int UiRootStructPtr  = 0x340; // (GH2-drift) reads 0 here — TBD
     }
@@ -52,22 +52,17 @@ public static class Poe2
         public const int GameUiPtr = 0xBF0; // (GH2)
     }
 
-    /// <summary>
-    /// The big per-area container: area metadata, player, entity maps, terrain.
-    /// <para>⚠ GameHelper2's internal offsets are DRIFTED in this build — confirmed by the live
-    /// probe (PlayerInfo moved from GH2's 0xA00 to ~0x598; LocalPlayer at 0x5B8). The values
-    /// marked (GH2-drift) below must be re-discovered (see <c>--find-entities</c> / <c>--find-terrain</c>).</para>
-    /// </summary>
+    /// <summary>Per-area container for metadata, player, entity maps, and terrain.</summary>
     public static class AreaInstance
     {
-        public const int AreaInfoPtr      = 0x0A0; // 2026-11-06 candidate: WorldAreas Code+Name verified in Hideout and Qimah Reservoir. Prior value retained in git history.
-        public const int LocalPlayer      = 0x5D8; // 2026-11-06 candidate: character metadata verified in Hideout and Qimah Reservoir. Prior value retained in git history.
-        public const int ServerDataPtr    = 0x5B8; // 2026-11-06 live probe: player at +0x20 matches LocalPlayer and ServerData.League reads 'Forbidden Rites'; old 0x5B0 was null.
-        public const int AwakeEntities    = 0x718; // 2026-11-06 candidate: entity StdMap candidate sampled in two zones; awake/sleeping distinction not independently verified. Prior value retained in git history.
-        public const int SleepingEntities = 0x728; // 2026-11-06 candidate: entity StdMap candidate sampled in two zones; awake/sleeping distinction not independently verified. Prior value retained in git history.
-        public const int TerrainMetadata  = 0x8F8; // 2026-11-06 candidate: terrain grid dimensions and byte stride internally consistent in two zones. Prior value retained in git history.
-        public const int CurrentAreaLevel = 0x0C4; // 2026-11-06 candidate: Qimah Reservoir displayed level 64 and +0x0C4 read 64; verify in additional zones. Prior value retained in git history.
-        public const int CurrentAreaHash  = 0x114;  // INVALID in 2026-11-14 live probe: 0x000005D8 was the upper DWORD of a pointer. Not used by Poe2Live.AreaHash; rediscovery pending.
+        public const int AreaInfoPtr      = 0x0A8;  // 1.0 Steam: row pointer consumed by the area transition logger
+        public const int LocalPlayers     = 0x5D0;  // 1.0 Steam: vector of local-player entities; first inline entry at +0x5E8
+        public const int ServerDataPtr    = 0x5C8;  // 1.0 Steam: server-data accessors read this field
+        public const int AwakeEntities    = 0x750;  // 1.0 Steam candidate: first entity-tree sentinel
+        public const int SleepingEntities = 0x760;  // 1.0 Steam candidate: second entity-tree sentinel
+        public const int TerrainMetadata  = 0x940;  // 1.0 Steam: inline terrain constructor; grid vectors retain 0xD0..0x118
+        public const int CurrentAreaLevel = 0x0CC;  // 1.0 Steam: byte read by the "Generating level" log
+        public const int InstanceSequence = 0x8E0;  // 1.0 Steam: incrementing client counter copied by the area constructor
     }
 
     /// <summary>
@@ -82,7 +77,7 @@ public static class Poe2
         public const int Name = 0x08; // ✓ → UTF-16 display name (e.g. "Glacial Tarn")
     }
 
-    /// <summary>Entity StdMap conventions. Maps live at AreaInstance+0x6C0 (Awake) / +0x6D0 (Sleeping).</summary>
+    /// <summary>Entity StdMap conventions for the awake and sleeping maps.</summary>
     public static class EntityList
     {
         public const int StdMapSize = 0x10; // each StdMap is {Head ptr, int Size, pad} = 16 bytes
@@ -161,13 +156,13 @@ public static class Poe2
         public const int Level = 0x204; // ✓ byte (low byte of a u32 slot)
     }
 
-    /// <summary>Camera object (at InGameState+0x378). Holds the WorldToScreen matrix.</summary>
+    /// <summary>Camera controller offsets for Steam 1.0. The duplicate matrix was observed at login.</summary>
     public static class Camera
     {
         // The matrix is stored duplicated (two identical 0x40-byte copies back-to-back); the first
         // copy is at +0x1A0. Row-major Matrix4x4; screen = project(world * M). Validated visually.
-        public const int WorldToScreenMatrix = 0x1A0;
-        public const int Zoom = 0x528; // float, == 1.0 confirmed
+        public const int WorldToScreenMatrix = 0x190;
+        public const int Zoom = 0x510; // initialized to 1.0 and observed at login; check live zoom
     }
 
     /// <summary>MinimapIcon component — present on entities the game marks as map POIs (waypoints,
@@ -294,7 +289,7 @@ public static class Poe2
     /// +0x08 ptr InventoryStruct, +0x10 ptr (= +0x08 − 0x10, the fingerprint invariant).</summary>
     public static class ServerData
     {
-        public const int League = 0x2160;  // ✓ live 2026-09-05 (--league) — std::wstring current league name, EXACTLY poe.ninja/poe2scout's Value (e.g. "HC Runes of Aldur", "Standard", "Hardcore"). The HC/SC prefix lets us auto-detect the price league. 2026-09-05 league patch shifted -0x80 (was 0x21E0).
+        public const int League = 0x22E0;  // ✓ Steam 1.0: std::wstring current league ("Early Access" checked live)
         public const int PlayerServerDataVec = 0x48;  // ✓ StdVector<IntPtr>; [0] → ServerDataStructure
         public const int PlayerInventoriesVec = 0x320; // ✓ (on ServerDataStructure) StdVector<InventoryArrayStruct>
         public const int InvArrayStride = 0x18;        // ✓ sizeof(InventoryArrayStruct)
@@ -418,7 +413,7 @@ public static class Poe2
     }
 
     /// <summary>
-    /// TerrainStruct (base at AreaInstance+0x8A0). Validated live: TotalTiles (54,48) → 2592 tiles
+    /// TerrainStruct. Prior live sample: TotalTiles (54,48) → 2592 tiles
     /// (matches TileDetails count); walkable grid 685584 bytes; BytesPerRow 621 → cellsPerRow 1242;
     /// grid 1242×1104 = (54×23)×(48×23). PoE2 has FOUR grid layers (0xD0/0xE8/0x100/0x118), so
     /// BytesPerRow sits at 0x130 — not GH2's 0x100.
@@ -463,15 +458,13 @@ public static class Poe2
     }
 
     /// <summary>
-    /// MapUiElement (large map + minimap share this class/vtable). ✓ validated live: exactly two
-    /// elements carry DefaultShift=(0,-20) with Zoom=0.5. Struct shape matches GH2 (shifted +0x70):
-    /// Shift→DefaultShift = 8, DefaultShift→Zoom = 0x38.
+    /// Large and corner map elements carry the same DefaultShift signature (0,-20).
     /// </summary>
     public static class MapUiElement
     {
         public const int Shift        = 0x350; // ✓ StdTuple2D<float>. 2026-09-05 league patch shifted -0x18 (was 0x368).
         public const int DefaultShift = 0x358; // ✓ StdTuple2D<float> (0,-20). 2026-09-05 league patch shifted -0x18 (was 0x370).
-        public const int Zoom         = 0x390; // ✓ float (0.5 live). 2026-09-05 league patch shifted -0x18 (was 0x3A8).
+        public const int Zoom         = 0x394; // Steam 1.0: tracks the Map Zoom slider (0.5 to 1.5).
     }
 
     /// <summary>UiElement base — ✓ validated live (GH2's offsets drifted: Self 0x30→0x8, Flags 0x1B8→0x180).
@@ -490,9 +483,7 @@ public static class Poe2
         public const int FlagVisibleBit = 0x0B;  // ✓ visible bit (set when shown)
         public const int FlagModifyPosBit = 0x0A; // when set, PositionModifier (+0x108) is added to the parent pos
         public const int ScaleIndex     = 0x172; // byte; selects which axis scale(s) apply (1=v1,2=v2,3=v1×v2). root=3. 2026-09-05 league patch: -0x18 (was 0x18A).
-        public const int Text           = 0x360; // ✓ std::wstring of the element's displayed text. 2026-09-05 league patch: -0x30 (was 0x390) — note this is NOT the -0x18 the rest of the class moved, so derive it with --ui-textscan (offset histogram over visible elements) rather than by applying the class shift.
-                                                  // Validated live 2026-06-14: every text element (loot tags, skill
-                                                  // rows, runeforge rows) holds its UTF-16 string here.
+        public const int Text           = 0x358; // ✓ Steam 1.0: std::wstring verified on quest, HUD and ground-loot elements
         public const int SizeW          = 0x270; // ✓ float unscaled width  (atlas node = 40). 2026-09-05 league patch: -0x18 (was 0x288).
         public const int SizeH          = 0x274; // ✓ float unscaled height (atlas node = 40). 2026-09-05 league patch: -0x18 (was 0x28C).
         // Full visibility is hierarchical: an element is shown iff its own bit 0x0B AND every
@@ -598,24 +589,22 @@ public static class Poe2
     /// <c>POE2Radar.Research --atlas-probe</c> (Atlas map open) — it re-locates the class + canvas,
     /// validates every offset, and prints the derived projection. Only the node-class vtable drifts.
     /// See resources/atlas-research-notes.md "FULLY SOLVED".</para></summary>
-    /// <summary>The EndgameMaps row a node points at (node <see cref="AtlasNode.MapNodeId"/> +0x300 → row).
-    /// Its +0x00 → the WorldAreas row, whose +0x00 is the Id ("MapXxx") and +0x08 is the LOCALIZED display
-    /// name ("Savannah"/"Digsite"/"Precursor Tower"). ✓ validated live 2026-06-16 (Research --atlas-mapname);
-    /// reading +0x08 fixed web-UI filters where Prettify(code) mismatched the in-game name.</summary>
+    /// <summary>Fields on the WorldAreas row referenced directly by a live Atlas node.</summary>
     public static class AtlasMapRow
     {
-        public const int WorldAreaName = 0x32; // ✓ live 2026-09-05 — packed ptr → localized name ("[DNT] District B"). 2026-09-05: was 0x08, which now holds an art path (*.dds), not the name.
+        public const int WorldAreaId = 0x00;
+        public const int WorldAreaName = 0x08;
     }
 
     public static class AtlasNode
     {
-        public const int MapNodeId   = 0x300; // ✓ u32 — distinct per node
-        public const int Content     = 0x310; // ⚠ 2026-09-05: this slot is now GridPos, NOT a content-row ptr. Rolled content lives on the +0x300 row at +0x38. Do not read as content.
-        public const int State       = 0x32C; // (community) u8 state (seen =1 on loaded nodes)
-        public const int Biome       = 0x32E; // ⚠ 2026-09-05: NO LONGER a 0..12 biome index (byte scatter 0..255). Independently confirmed by --atlas-nodescan finding no biome-shaped field anywhere on the node or its data struct. Unresolved — do not rely on it.
-        public const int Flags       = 0x32F; // (community) u8: bit0 unlocked, bit1 visited
-        public const int GridPos     = 0x310;  // ✓ live 2026-09-05 StdTuple2D<int> X[-48..31] Y[16..127] — the node-graph key. 2026-09-05: was 0x320. // ✓ live 2026-06-08 — StdTuple2D<int> atlas grid coord (X,Y); 1:1 with node, range small (e.g. X[-16..31] Y[0..47]). The key for node-graph pathfinding. (GameHelper2-sourced)
-        public const int Completion  = 0x339; // (community) u8 per-node completion id
+        public const int WorldArea   = 0x320; // WorldAreas row pointer
+        public const int Content     = 0x338; // optional EndgameMapAtlas row pointer
+        public const int GridPos     = 0x348; // signed (X,Y), verified against all 584 live graph edges
+        public const int State       = 0x357; // low nibble, verified against the Atlas map preview
+        public const int Biome       = 0x356;
+        public const int MapNodeId   = 0x358; // node index, which can repeat across regions
+        public const int Current     = 0x35C; // set on the Atlas node showing the player marker
         public const int ContentVec  = 0x350; // (community) StdVector begin (content list); End @ +0x358
 
         /// <summary>Alternate node-DATA model (GameHelper2): <c>*(*(node+0x10)+0x20)</c> → a struct with
@@ -644,7 +633,7 @@ public static class Poe2
     /// Re-discover after a patch with <c>POE2Radar.Research --atlas-graph</c>.</summary>
     public static class AtlasGraph
     {
-        public const int ConnectionsVec = 0x590; // ✓ live 2026-09-05 canvas StdVector<edge>; End @ +0x598. 2026-09-05: was 0x5A8 (-0x18). // on the node canvas: StdVector<edge> begin; End @ +0x5B0
+        public const int ConnectionsVec = 0x5E8; // Steam 1.0 canvas StdVector<edge>; end at +0x5F0
         public const int EdgeStride     = 20;
         public const int EdgeSourceOff  = 0x04;  // StdTuple2D<int>
         public const int EdgeTargetOff  = 0x0C;  // StdTuple2D<int>
@@ -658,20 +647,14 @@ public static class Poe2
         public const int CurrentMarkerNodePtr = 0x2E8; // ✓ live 2026-09-05. 2026-09-05: was 0x300.
     }
 
-    /// <summary>Atlas screen panel — a PERSISTENT direct child of UiRoot (the element at
-    /// <c>InGameState+0x300</c>, walked via its Children StdVector <c>+0x10</c>) at <see cref="UiRootChildIndex"/>.
-    /// Present from a cold launch even when the atlas has NEVER been opened (✓ live 2026-06-08); its
-    /// UiElement visible bit (Flags <c>+0x180</c> bit <c>0x0B</c>) is the only thing that toggles when the
-    /// atlas opens/closes (closed flags 0x5626F5 → open 0x562EF5). This is the cheap atlas open-gate:
-    /// reading this one element's visible bit is ~4 reads, versus BFS-walking the ~50k-element UI tree to
-    /// (re)detect the node class — which while the atlas is closed can never succeed and so would burn that
-    /// BFS every retry. <b>If a patch shifts UiRoot's children this index drifts</b> — re-discover by
-    /// diffing the DevTree <c>/api/ui-flat</c> tree closed-vs-open (the element whose visible bit flips at
-    /// the shallowest stable path). <see cref="ExpectedChildCount"/> is a secondary signature (18 children).</summary>
+    /// <summary>The World screen, including the Endgame tab, is a persistent UiRoot child.
+    /// Its visibility gates Atlas reads. Validate with <c>--atlas-gates</c> while opening and closing the screen.</summary>
     public static class AtlasPanel
     {
-        public const int UiRootChildIndex  = 22; // ✓ live 2026-06-08 — stable across a cold restart
-        public const int ExpectedChildCount = 18; // ✓ signature (panel had 18 children closed + open)
+        public const int UiRootChildIndex = 23; // ✓ Steam 1.0: World title at child path 23.3.1
+        public const int ExpectedChildCount = 21; // Steam 1.0, World panel open
+        public const int MapViewChildIndex = 0;
+        public const int EndgameCanvasChildIndex = 6; // World child path 0.6, hidden on campaign tabs
     }
 
     /// <summary>World hover tracker (community, 2026-06-07): <c>*(UiRoot+0x7D8)+0x630</c>; hovered entity
