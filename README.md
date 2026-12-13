@@ -78,6 +78,9 @@ the nearest landmark/POI and **F7** clears routes; **F10** (with the Atlas open)
 hovered tile and sets a route start/end. All other settings live in the dashboard (no calibration
 hotkeys, to avoid accidental presses).
 
+Press **F5** while PoE2 is focused to refresh the radar. The overlay restarts and reloads the
+current map through its normal startup path. PoE2 stays open.
+
 ## Architecture
 
 Three projects:
