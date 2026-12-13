@@ -557,7 +557,7 @@ public sealed class RadarApp : IDisposable
                              SetAtlasHighlight, VersionJson, _settings.ApiPort);
         try { _api.Start(); Console.WriteLine($"API on http://localhost:{_settings.ApiPort} (dashboard at /)"); }
         catch (Exception ex) { Console.Error.WriteLine($"API server disabled: {ex.Message}"); }
-        Console.WriteLine("Hotkeys: F6=add nearest path target  F7=clear path targets  "
+        Console.WriteLine("Hotkeys: F5=refresh radar  F6=add nearest path target  F7=clear path targets  "
                           + "F8=auto-flask  F9=quit  F12=open dashboard");
         Console.WriteLine("         F10 (Atlas open) = inspect hovered tile (dumps map name + code + content"
                           + " to console for web-UI filters) and set route START->END (3rd press resets)");
@@ -599,7 +599,7 @@ public sealed class RadarApp : IDisposable
         };
     }
 
-    public void Run()
+    public bool Run()
     {
         _gameHwnd = OverlayNative.FindWindowForProcess(_process.ProcessId);
         // The heavy world-rate walk runs on its OWN thread (Phase 3); the render loop below only does
@@ -609,6 +609,8 @@ public sealed class RadarApp : IDisposable
         timeBeginPeriod(1);   // 1 ms timer resolution → the frame pacer below can actually hit FpsCap
         try
         {
+            const int refreshKey = 0x74; // F5
+            bool refreshWasDown = Down(refreshKey);
             var frameSw = System.Diagnostics.Stopwatch.StartNew();
             var fpsSw = System.Diagnostics.Stopwatch.StartNew();
             var fpsFrames = 0;
@@ -618,6 +620,16 @@ public sealed class RadarApp : IDisposable
                 if (_gameHwnd == 0) _gameHwnd = OverlayNative.FindWindowForProcess(_process.ProcessId);
                 if (_gameHwnd != 0) _window.TrackGameWindow(_gameHwnd);
                 if (!_window.PumpMessages()) break;
+
+                bool refreshDown = Down(refreshKey);
+                if (refreshDown && !refreshWasDown && _gameHwnd != 0
+                    && GetForegroundWindow() == _gameHwnd
+                    && !Down(0x10) && !Down(0x11) && !Down(0x12)) // Shift, Ctrl, Alt
+                {
+                    return true;
+                }
+                refreshWasDown = refreshDown;
+
                 Tick();
 
                 // Effective render FPS over a rolling ~500 ms window (actual loop iterations/sec, after
@@ -661,6 +673,7 @@ public sealed class RadarApp : IDisposable
             }
         }
         finally { timeEndPeriod(1); }
+        return false;
     }
 
     /// <summary>The background world loop (~<see cref="WorldHz"/> Hz, adaptive): resolve the chain on its
